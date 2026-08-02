@@ -1042,7 +1042,7 @@ TORCH_LIBRARY(gsplat, m)
         "projection_ewa_3dgs_fused_bwd(Tensor means, Tensor? covars, Tensor? quats, Tensor? scales, Tensor viewmats, "
         "Tensor Ks, int image_width, int image_height, float eps2d, int camera_model, Tensor radii, Tensor conics, "
         "Tensor? compensations, Tensor v_means2d, Tensor v_depths, Tensor v_conics, Tensor? v_compensations, bool "
-        "viewmats_requires_grad) -> (Tensor, Tensor?, Tensor?, Tensor?, Tensor?)"
+        "viewmats_requires_grad, bool Ks_requires_grad) -> (Tensor, Tensor?, Tensor?, Tensor?, Tensor?, Tensor?)"
     );
 
     m.def(
@@ -1055,8 +1055,8 @@ TORCH_LIBRARY(gsplat, m)
         "projection_ewa_3dgs_packed_bwd(Tensor means, Tensor? covars, Tensor? quats, Tensor? scales, Tensor viewmats, "
         "Tensor Ks, int image_width, int image_height, float eps2d, int camera_model, bool sparse_grad, Tensor "
         "batch_ids, Tensor camera_ids, Tensor gaussian_ids, Tensor conics, Tensor? compensations, Tensor v_means2d, "
-        "Tensor v_depths, Tensor v_conics, Tensor? v_compensations, bool viewmats_requires_grad) -> (Tensor, Tensor?, "
-        "Tensor?, Tensor?, Tensor?)"
+        "Tensor v_depths, Tensor v_conics, Tensor? v_compensations, bool viewmats_requires_grad, bool "
+        "Ks_requires_grad) -> (Tensor, Tensor?, Tensor?, Tensor?, Tensor?, Tensor?)"
     );
 
     m.def(

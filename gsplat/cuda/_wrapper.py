@@ -859,7 +859,7 @@ class RegisterProjectionEWA3DGSFused:
             conics,
             compensations,
         ) = ctx.saved_tensors
-        v_means, v_covars, v_quats, v_scales, v_viewmats = _make_lazy_cuda_func(
+        v_means, v_covars, v_quats, v_scales, v_viewmats, v_Ks = _make_lazy_cuda_func(
             f"{cls.base}_bwd"
         )(
             means,
@@ -882,6 +882,7 @@ class RegisterProjectionEWA3DGSFused:
             ctx.needs_input_grad[
                 5
             ],  # viewmats_requires_grad (viewmats is input index 5)
+            ctx.needs_input_grad[6],  # Ks_requires_grad (Ks is input index 6)
         )
         return (
             v_means,
@@ -890,7 +891,7 @@ class RegisterProjectionEWA3DGSFused:
             v_scales,
             None,  # opacities
             v_viewmats,
-            None,  # Ks
+            v_Ks,
             None,  # image_width
             None,  # image_height
             None,  # eps2d
@@ -984,7 +985,7 @@ class RegisterProjectionEWA3DGSPacked:
             conics,
             compensations,
         ) = ctx.saved_tensors
-        v_means, v_covars, v_quats, v_scales, v_viewmats = _make_lazy_cuda_func(
+        v_means, v_covars, v_quats, v_scales, v_viewmats, v_Ks = _make_lazy_cuda_func(
             f"{cls.base}_bwd"
         )(
             means,
@@ -1010,6 +1011,7 @@ class RegisterProjectionEWA3DGSPacked:
             ctx.needs_input_grad[
                 5
             ],  # viewmats_requires_grad (viewmats is input index 5)
+            ctx.needs_input_grad[6],  # Ks_requires_grad (Ks is input index 6)
         )
         return (
             v_means,
@@ -1018,7 +1020,7 @@ class RegisterProjectionEWA3DGSPacked:
             v_scales,
             None,  # opacities
             v_viewmats,
-            None,  # Ks
+            v_Ks,
             None,  # image_width
             None,  # image_height
             None,  # eps2d

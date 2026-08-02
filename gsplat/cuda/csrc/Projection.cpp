@@ -748,6 +748,7 @@ std::tuple<
     at::optional<at::Tensor>,
     at::optional<at::Tensor>,
     at::optional<at::Tensor>,
+    at::optional<at::Tensor>,
     at::optional<at::Tensor>
 >
     projection_ewa_3dgs_fused_bwd_privateuseone(
@@ -771,7 +772,8 @@ std::tuple<
         const at::Tensor &v_depths,                      // [..., C, N]
         const at::Tensor &v_conics,                      // [..., C, N, 3]
         const at::optional<at::Tensor> &v_compensations, // [..., C, N] optional
-        bool viewmats_requires_grad
+        bool viewmats_requires_grad,
+        bool Ks_requires_grad
     )
 {
     DEVICE_GUARD(means);
@@ -810,8 +812,10 @@ std::tuple<
     {
         v_viewmats = at::zeros_like(viewmats);
     }
-    // Intrinsics gradients are not plumbed through this backend yet; an undefined
-    // tensor makes the kernel skip the v_Ks accumulation entirely.
+    // Intrinsics gradients are not plumbed through this backend yet. The parameter
+    // exists so both backends register the same schema; an undefined tensor makes
+    // the kernel skip the v_Ks accumulation entirely.
+    (void)Ks_requires_grad;
     at::Tensor v_Ks;
 
     launch_projection_ewa_3dgs_fused_bwd_kernels(
@@ -846,7 +850,8 @@ std::tuple<
         as_optional_tensor(v_covars),
         as_optional_tensor(v_quats),
         as_optional_tensor(v_scales),
-        as_optional_tensor(v_viewmats)
+        as_optional_tensor(v_viewmats),
+        as_optional_tensor(v_Ks) // always nullopt here; see note above
     );
 }
 
