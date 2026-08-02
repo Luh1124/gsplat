@@ -196,11 +196,27 @@ __global__ void projection_ewa_simple_bwd_kernel(
     const vec2 v_mean2d  = glm::make_vec2(v_means2d);
     const mat2 v_covar2d = glm::make_mat2(v_covars2d);
 
+    // Intrinsics grad is accumulated but not written back: this op is not on the
+    // rasterization() path, so nothing downstream consumes it yet.
+    mat3 v_K_unused(0.f);
+
     switch(camera_model)
     {
     case CameraModelType::PINHOLE: // perspective projection
         persp_proj_vjp(
-            mean, covar, fx, fy, cx, cy, width, height, glm::transpose(v_covar2d), v_mean2d, v_mean, v_covar
+            mean,
+            covar,
+            fx,
+            fy,
+            cx,
+            cy,
+            width,
+            height,
+            glm::transpose(v_covar2d),
+            v_mean2d,
+            v_mean,
+            v_covar,
+            v_K_unused
         );
         break;
     case CameraModelType::ORTHO: // orthographic projection

@@ -414,8 +414,9 @@ __global__ void projection_ewa_3dgs_packed_bwd_kernel(
     scalar_t *__restrict__ v_means,   // [B, N, 3] or [nnz, 3]
     scalar_t *__restrict__ v_covars,  // [B, N, 6] or [nnz, 6] Optional
     scalar_t *__restrict__ v_quats,   // [B, N, 4] or [nnz, 4] Optional
-    scalar_t *__restrict__ v_scales,  // [B, N, 3] or [nnz, 3] Optional
-    scalar_t *__restrict__ v_viewmats // [B, C, 4, 4] Optional
+    scalar_t *__restrict__ v_scales,   // [B, N, 3] or [nnz, 3] Optional
+    scalar_t *__restrict__ v_viewmats, // [B, C, 4, 4] Optional
+    scalar_t *__restrict__ v_Ks        // [B, C, 3, 3] Optional
 )
 {
     // parallelize over nnz.
@@ -500,6 +501,7 @@ __global__ void projection_ewa_3dgs_packed_bwd_kernel(
     float fx = Ks[0], cx = Ks[2], fy = Ks[4], cy = Ks[5];
     mat3 v_covar_c(0.f);
     vec3 v_mean_c(0.f);
+    mat3 v_K(0.f);
     switch(camera_model)
     {
     case CameraModelType::PINHOLE: // perspective projection
@@ -515,7 +517,8 @@ __global__ void projection_ewa_3dgs_packed_bwd_kernel(
             v_covar2d,
             glm::make_vec2(v_means2d),
             v_mean_c,
-            v_covar_c
+            v_covar_c,
+            v_K
         );
         break;
     case CameraModelType::ORTHO: // orthographic projection
@@ -681,6 +684,21 @@ __global__ void projection_ewa_3dgs_packed_bwd_kernel(
             }
         }
     }
+    // v_Ks is always in dense layout, like v_viewmats
+    if(v_Ks != nullptr)
+    {
+        // Only PINHOLE accumulates into v_K; for the other camera models it stays zero.
+        auto warp_group_c = cg::labeled_partition(warp, bid * C + cid);
+        warpSum(v_K, warp_group_c);
+        if(warp_group_c.thread_rank() == 0)
+        {
+            v_Ks += bid * C * 9 + cid * 9;
+            gpuAtomicAdd(v_Ks + 0, v_K[0][0]); // fx
+            gpuAtomicAdd(v_Ks + 2, v_K[2][0]); // cx
+            gpuAtomicAdd(v_Ks + 4, v_K[1][1]); // fy
+            gpuAtomicAdd(v_Ks + 5, v_K[2][1]); // cy
+        }
+    }
 }
 
 void launch_projection_ewa_3dgs_packed_bwd_kernel(
@@ -712,7 +730,8 @@ void launch_projection_ewa_3dgs_packed_bwd_kernel(
     at::optional<at::Tensor> v_covars,  // [..., N, 6] or [nnz, 6] Optional
     at::optional<at::Tensor> v_quats,   // [..., N, 4] or [nnz, 4] Optional
     at::optional<at::Tensor> v_scales,  // [..., N, 3] or [nnz, 3] Optional
-    at::optional<at::Tensor> v_viewmats // [..., C, 4, 4] Optional
+    at::optional<at::Tensor> v_viewmats, // [..., C, 4, 4] Optional
+    at::optional<at::Tensor> v_Ks        // [..., C, 3, 3] Optional
 )
 {
     uint32_t N   = means.size(-2);                         // number of gaussians
@@ -765,7 +784,8 @@ void launch_projection_ewa_3dgs_packed_bwd_kernel(
                     covars.has_value() ? v_covars.value().data_ptr<scalar_t>() : nullptr,
                     covars.has_value() ? nullptr : v_quats.value().data_ptr<scalar_t>(),
                     covars.has_value() ? nullptr : v_scales.value().data_ptr<scalar_t>(),
-                    v_viewmats.has_value() ? v_viewmats.value().data_ptr<scalar_t>() : nullptr
+                    v_viewmats.has_value() ? v_viewmats.value().data_ptr<scalar_t>() : nullptr,
+                    v_Ks.has_value() ? v_Ks.value().data_ptr<scalar_t>() : nullptr
                 );
         }
     );
