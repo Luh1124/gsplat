@@ -621,7 +621,12 @@ inline __device__ void persp_proj_vjp(
     const vec2 v_mean2d,
     // grad inputs
     vec3 &v_mean3d,
-    mat3 &v_cov3d
+    mat3 &v_cov3d,
+    // Gradient w.r.t. the camera intrinsics. Only the four entries persp_proj
+    // actually reads are accumulated: [0][0]=fx, [1][1]=fy, [2][0]=cx, [2][1]=cy.
+    // glm is column-major, so [col][row] lines up with the row-major K the callers
+    // use (Ks[0]=fx, Ks[2]=cx, Ks[4]=fy, Ks[5]=cy).
+    mat3 &v_K
 )
 {
     float x = mean3d[0], y = mean3d[1], z = mean3d[2];
@@ -659,6 +664,12 @@ inline __device__ void persp_proj_vjp(
     v_mean3d
         += vec3(fx * rz * v_mean2d[0], fy * rz * v_mean2d[1], -(fx * x * v_mean2d[0] + fy * y * v_mean2d[1]) * rz2);
 
+    // Intrinsics grad from the projected mean: u = fx * x * rz + cx, v = fy * y * rz + cy
+    v_K[0][0] += x * rz * v_mean2d[0]; // dL/dfx
+    v_K[1][1] += y * rz * v_mean2d[1]; // dL/dfy
+    v_K[2][0] += v_mean2d[0];          // dL/dcx
+    v_K[2][1] += v_mean2d[1];          // dL/dcy
+
     // df/dx = -fx * rz2 * df/dJ_02
     // df/dy = -fy * rz2 * df/dJ_12
     // df/dz = -fx * rz2 * df/dJ_00 - fy * rz2 * df/dJ_11
@@ -667,26 +678,41 @@ inline __device__ void persp_proj_vjp(
     mat3x2 v_J = v_cov2d * J * glm::transpose(cov3d) + glm::transpose(v_cov2d) * J * cov3d;
 
     // fov clipping
+    // NOTE: in the clipped branches tx/ty are pinned to the fov limits, which themselves
+    // depend on fx/cx (lim_x_pos = (width - cx) / fx + 0.3 * tan_fovx, etc). The terms below
+    // account for the cx/cy dependence in the positive-clip case only; the negative-clip case
+    // has the opposite sign and the fx/fy dependence of the limits is not modelled. This
+    // matches the upstream E-RayZer implementation, and only affects Gaussians that fall
+    // outside the fov margin. See tests/test_intrinsics_grad.py, which asserts finite-difference
+    // agreement on the unclipped path.
     if(x * rz <= lim_x_pos && x * rz >= -lim_x_neg)
     {
         v_mean3d.x += -fx * rz2 * v_J[2][0];
+        v_K[0][0] -= tx * rz2 * v_J[2][0];
     }
     else
     {
         v_mean3d.z += -fx * rz3 * v_J[2][0] * tx;
+        v_K[2][0] += rz * v_J[2][0];
     }
     if(y * rz <= lim_y_pos && y * rz >= -lim_y_neg)
     {
         v_mean3d.y += -fy * rz2 * v_J[2][1];
+        v_K[1][1] -= ty * rz2 * v_J[2][1];
     }
     else
     {
         v_mean3d.z += -fy * rz3 * v_J[2][1] * ty;
+        v_K[2][1] += rz * v_J[2][1];
     }
     v_mean3d.z += -fx * rz2 * v_J[0][0]
                 - fy * rz2 * v_J[1][1]
                 + 2.f * fx * tx * rz3 * v_J[2][0]
                 + 2.f * fy * ty * rz3 * v_J[2][1];
+
+    // Intrinsics grad through the covariance Jacobian: J[0][0] = fx * rz, J[1][1] = fy * rz
+    v_K[0][0] += rz * v_J[0][0];
+    v_K[1][1] += rz * v_J[1][1];
 }
 
 inline __device__ void fisheye_proj(

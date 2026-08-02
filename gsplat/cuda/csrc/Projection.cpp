@@ -450,6 +450,7 @@ struct ProjectionEWA3DGSFusedBwdResult
     at::optional<at::Tensor> v_quats;
     at::optional<at::Tensor> v_scales;
     at::optional<at::Tensor> v_viewmats;
+    at::optional<at::Tensor> v_Ks;
 };
 
 template<>
@@ -457,7 +458,7 @@ struct TorchArgDef<ProjectionEWA3DGSFusedBwdResult>
 {
     static auto to(const ProjectionEWA3DGSFusedBwdResult &r)
     {
-        return to_torch_args(r.v_means, r.v_covars, r.v_quats, r.v_scales, r.v_viewmats);
+        return to_torch_args(r.v_means, r.v_covars, r.v_quats, r.v_scales, r.v_viewmats, r.v_Ks);
     }
 };
 
@@ -593,7 +594,8 @@ ProjectionEWA3DGSFusedBwdResult projection_ewa_3dgs_fused_bwd(
     const at::Tensor &conics,                      // [..., C, N, 3]
     const at::optional<at::Tensor> &compensations, // [..., C, N] optional
     const ProjectionEWA3DGSFusedGrad &grad,
-    bool viewmats_requires_grad
+    bool viewmats_requires_grad,
+    bool Ks_requires_grad
 )
 {
     DEVICE_GUARD(means);
@@ -654,6 +656,12 @@ ProjectionEWA3DGSFusedBwdResult projection_ewa_3dgs_fused_bwd(
     {
         v_viewmats = at::zeros_like(viewmats);
     }
+    // Must be zeroed: the kernel accumulates into it with atomicAdd.
+    at::Tensor v_Ks;
+    if(Ks_requires_grad)
+    {
+        v_Ks = at::zeros_like(Ks);
+    }
 
     launch_projection_ewa_3dgs_fused_bwd_kernel(
         // inputs
@@ -680,7 +688,8 @@ ProjectionEWA3DGSFusedBwdResult projection_ewa_3dgs_fused_bwd(
         v_covars,
         v_quats,
         v_scales,
-        v_viewmats
+        v_viewmats,
+        v_Ks
     );
 
     return {
@@ -689,6 +698,7 @@ ProjectionEWA3DGSFusedBwdResult projection_ewa_3dgs_fused_bwd(
         .v_quats    = as_optional_tensor(v_quats),
         .v_scales   = as_optional_tensor(v_scales),
         .v_viewmats = as_optional_tensor(v_viewmats),
+        .v_Ks       = as_optional_tensor(v_Ks),
     };
 }
 
@@ -1006,6 +1016,7 @@ struct ProjectionEWA3DGSPackedBwdResult
     at::optional<at::Tensor> v_quats;
     at::optional<at::Tensor> v_scales;
     at::optional<at::Tensor> v_viewmats;
+    at::optional<at::Tensor> v_Ks;
 };
 
 template<>
@@ -1013,7 +1024,7 @@ struct TorchArgDef<ProjectionEWA3DGSPackedBwdResult>
 {
     static auto to(const ProjectionEWA3DGSPackedBwdResult &r)
     {
-        return to_torch_args(r.v_means, r.v_covars, r.v_quats, r.v_scales, r.v_viewmats);
+        return to_torch_args(r.v_means, r.v_covars, r.v_quats, r.v_scales, r.v_viewmats, r.v_Ks);
     }
 };
 
@@ -1072,7 +1083,8 @@ ProjectionEWA3DGSPackedBwdResult projection_ewa_3dgs_packed_bwd(
     const at::optional<at::Tensor> &compensations, // [nnz] optional
     // grad outputs
     const ProjectionEWA3DGSPackedGrad &grad,
-    bool viewmats_requires_grad
+    bool viewmats_requires_grad,
+    bool Ks_requires_grad
 )
 {
     DEVICE_GUARD(means);
@@ -1121,7 +1133,7 @@ ProjectionEWA3DGSPackedBwdResult projection_ewa_3dgs_packed_bwd(
 
     auto opt     = means.options();
     uint32_t nnz = batch_ids.size(0);
-    at::Tensor v_means, v_covars, v_quats, v_scales, v_viewmats;
+    at::Tensor v_means, v_covars, v_quats, v_scales, v_viewmats, v_Ks;
     if(sparse_grad)
     {
         v_means = at::zeros({nnz, 3}, opt);
@@ -1151,6 +1163,11 @@ ProjectionEWA3DGSPackedBwdResult projection_ewa_3dgs_packed_bwd(
     if(viewmats_requires_grad)
     {
         v_viewmats = at::zeros_like(viewmats, opt);
+    }
+    // Must be zeroed: the kernel accumulates into it with atomicAdd.
+    if(Ks_requires_grad)
+    {
+        v_Ks = at::zeros_like(Ks, opt);
     }
 
     launch_projection_ewa_3dgs_packed_bwd_kernel(
@@ -1182,7 +1199,8 @@ ProjectionEWA3DGSPackedBwdResult projection_ewa_3dgs_packed_bwd(
         v_covars.defined() ? at::optional<at::Tensor>(v_covars) : c10::nullopt,
         v_quats.defined() ? at::optional<at::Tensor>(v_quats) : c10::nullopt,
         v_scales.defined() ? at::optional<at::Tensor>(v_scales) : c10::nullopt,
-        v_viewmats.defined() ? at::optional<at::Tensor>(v_viewmats) : c10::nullopt
+        v_viewmats.defined() ? at::optional<at::Tensor>(v_viewmats) : c10::nullopt,
+        v_Ks.defined() ? at::optional<at::Tensor>(v_Ks) : c10::nullopt
     );
 
     // When sparse_grad is set, the kernel writes per-nnz dense gradients indexed
@@ -1211,6 +1229,7 @@ ProjectionEWA3DGSPackedBwdResult projection_ewa_3dgs_packed_bwd(
         .v_quats    = as_optional_tensor(v_quats),
         .v_scales   = as_optional_tensor(v_scales),
         .v_viewmats = as_optional_tensor(v_viewmats),
+        .v_Ks       = as_optional_tensor(v_Ks),
     };
 }
 
