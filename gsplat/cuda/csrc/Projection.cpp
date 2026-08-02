@@ -810,6 +810,9 @@ std::tuple<
     {
         v_viewmats = at::zeros_like(viewmats);
     }
+    // Intrinsics gradients are not plumbed through this backend yet; an undefined
+    // tensor makes the kernel skip the v_Ks accumulation entirely.
+    at::Tensor v_Ks;
 
     launch_projection_ewa_3dgs_fused_bwd_kernels(
         means,
@@ -834,7 +837,8 @@ std::tuple<
         v_covars,
         v_quats,
         v_scales,
-        v_viewmats
+        v_viewmats,
+        v_Ks
     );
 
     return std::make_tuple(

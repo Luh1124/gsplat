@@ -678,13 +678,14 @@ inline __device__ void persp_proj_vjp(
     mat3x2 v_J = v_cov2d * J * glm::transpose(cov3d) + glm::transpose(v_cov2d) * J * cov3d;
 
     // fov clipping
-    // NOTE: in the clipped branches tx/ty are pinned to the fov limits, which themselves
-    // depend on fx/cx (lim_x_pos = (width - cx) / fx + 0.3 * tan_fovx, etc). The terms below
-    // account for the cx/cy dependence in the positive-clip case only; the negative-clip case
-    // has the opposite sign and the fx/fy dependence of the limits is not modelled. This
-    // matches the upstream E-RayZer implementation, and only affects Gaussians that fall
-    // outside the fov margin. See tests/test_intrinsics_grad.py, which asserts finite-difference
-    // agreement on the unclipped path.
+    // In the clipped branches tx/ty are pinned to the fov limits, which themselves depend
+    // on the intrinsics -- but the dependence collapses neatly:
+    //   * both clip directions give dtx/dcx = -z / fx, so one formula covers each sign
+    //     (lim_x_pos = (width - cx + 0.15 * width) / fx, lim_x_neg = (cx + 0.15 * width) / fx);
+    //   * fx * tx = z * (width - cx + 0.15 * width) is independent of fx once clipped, so
+    //     J[2][0] = -fx * tx * rz2 contributes no fx gradient here.
+    // Verified against central differences in tests/test_intrinsics_grad_math.py, which also
+    // checks that a sign-flipped variant of these terms is rejected.
     if(x * rz <= lim_x_pos && x * rz >= -lim_x_neg)
     {
         v_mean3d.x += -fx * rz2 * v_J[2][0];

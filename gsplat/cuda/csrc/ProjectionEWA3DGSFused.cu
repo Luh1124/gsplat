@@ -646,10 +646,12 @@ __global__ void projection_ewa_3dgs_fused_bwd_kernel(
         if(warp_group_c.thread_rank() == 0)
         {
             v_Ks += bid * C * 9 + cid * 9;
-            gpuAtomicAdd(v_Ks + 0, v_K[0][0]); // fx
-            gpuAtomicAdd(v_Ks + 2, v_K[2][0]); // cx
-            gpuAtomicAdd(v_Ks + 4, v_K[1][1]); // fy
-            gpuAtomicAdd(v_Ks + 5, v_K[2][1]); // cy
+            // system scope, matching v_viewmats above: both are per-camera
+            // accumulators that may be shared across devices.
+            atomicAdd_system(v_Ks + 0, v_K[0][0]); // fx
+            atomicAdd_system(v_Ks + 2, v_K[2][0]); // cx
+            atomicAdd_system(v_Ks + 4, v_K[1][1]); // fy
+            atomicAdd_system(v_Ks + 5, v_K[2][1]); // cy
         }
     }
 }
